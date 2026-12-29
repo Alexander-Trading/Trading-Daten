@@ -1,4 +1,5 @@
 name: Dividenden-Backtest 2026 (Trade Republic)
+run-name: Korrigierter Vollscan mit Folge-Dividenden
 on:
   push:
     branches: [dividend-capture-2026]
@@ -39,7 +40,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dividenden-backtest-2026-ergebnisse
+          name: dividenden-backtest-2026-korrigiert
           path: |
             dividend-backtest/ergebnis/Dividenden_Backtest_2026.xlsx
             dividend-backtest/ergebnis/zusammenfassung.csv
