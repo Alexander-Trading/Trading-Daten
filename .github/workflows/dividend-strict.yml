@@ -1,0 +1,46 @@
+name: Dividenden-Backtest 2026 (strenge Filter)
+run-name: Optimierung – 12 Ausschüttungen und Trendfilter
+on:
+  push:
+    branches: [dividend-capture-2026]
+    paths:
+      - 'dividend-strict/**'
+      - '.github/workflows/dividend-strict.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dividend-backtest-2026
+  cancel-in-progress: false
+jobs:
+  strict-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r dividend-strict/requirements.txt
+      - name: Tests
+        working-directory: dividend-strict
+        run: python -m unittest -v test_backtest.py
+      - name: Strenge Regeln simulieren
+        working-directory: dividend-strict
+        run: |
+          python backtest.py --start 2026-01-01 --end 2026-12-28 --capital 2500 --universe-csv eligible_universe.csv --min-previous 12 --max-avg 3 --max-previous 10 --trend --max-volatility 0.03 --delay 0.6 --max-minutes 165 --out ergebnis --payments ZAHLUNGEN_VORLAGE.csv
+      - name: Abdeckung und Ergebnis sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dividenden-backtest-2026-strenge-filter
+          path: |
+            dividend-strict/ergebnis/Dividenden_Backtest_2026.xlsx
+            dividend-strict/ergebnis/zusammenfassung.csv
+            dividend-strict/ergebnis/trades.csv
+            dividend-strict/ergebnis/abdeckung.csv
+            dividend-strict/ergebnis/abdeckung_zwischenstand.csv
+          if-no-files-found: warn
+          retention-days: 7
