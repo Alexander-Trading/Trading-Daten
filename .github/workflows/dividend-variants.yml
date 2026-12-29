@@ -1,0 +1,31 @@
+name: Dividend Capture – Variantenvergleich
+on:
+  push:
+    branches: [dividend-capture-variants]
+    paths: ['dividend-variants/**', '.github/workflows/dividend-variants.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r dividend-strict/requirements.txt
+      - name: Tests der Ausstiegsregeln
+        working-directory: dividend-variants
+        run: python -m unittest -v test_compare.py
+      - name: Varianten simulieren
+        run: python dividend-variants/compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dividend-capture-variants
+          path: ergebnis_varianten/*.csv
+          retention-days: 7
