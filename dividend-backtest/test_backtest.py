@@ -29,6 +29,12 @@ class Test(unittest.TestCase):
         h=frame();h.loc['2026-01-07':,'eur']=95
         e,_=b.candidates(h,'A','A',{'ticker':'A','currency':'EUR'},opts(),{})
         s,t,d=b.simulate(e,{'A':h},opts());self.assertEqual(s['closed'],0);self.assertLess(s['end_equity_eur'],2500)
+    def test_additional_dividends_on_open_position(self):
+        h=frame();h.loc['2026-01-07':,'eur']=95
+        h.loc['2026-01-09','div_native']=2
+        e,_=b.candidates(h,'A','A',{'ticker':'A','currency':'EUR'},opts(),{('A','2026-01-05'):{'payment_date':'2026-01-06'}})
+        s,t,d=b.simulate(e,{'A':h},opts(),{('A','2026-01-09'):{'payment_date':'2026-01-12'}})
+        self.assertEqual(s['closed'],0);self.assertEqual(t.iloc[0]['dividend_events'],2);self.assertAlmostEqual(s['paid_dividends_eur'],96);self.assertAlmostEqual(t.iloc[0]['dividend_paid_eur'],96)
     def test_same_day_reentry(self):
         h=frame();e,_=b.candidates(h,'A','A',{'ticker':'A','currency':'EUR'},opts(),{}); extra=dict(e[0],isin='B',ticker='B',buy=pd.Timestamp('2026-01-07'),ex=pd.Timestamp('2026-01-08'))
         h2=h.copy();h2.loc['2026-01-08','eur']=102

@@ -166,7 +166,8 @@ def candidates(h,isin,name,info,args,payments):
         out.append({'isin':isin,'name':name,'ticker':info['ticker'],'buy':buy,'ex':ex,'pay':pay,'native_div':div_native,'yield':y,'avg':avg,'r1':rec[0],'r2':rec[1],'r3':rec[2],'liquidity':float(row.liquidity),'volatility':float(row.volatility),'confirmed':bool(p.get('announced_on') and pd.Timestamp(p['announced_on'])<=buy),'currency':info['currency']})
     return out,rejects
 
-def simulate(events,prices,args):
+def simulate(events,prices,args,payments=None):
+    payments=payments or {}
     cash=float(args.capital); position=None; receivables=[]; trades=[]; equity=[]; dividends_paid=0.; fees=0.; realized_stock=0.; rejected_cash=0
     byday={}
     for e in events:byday.setdefault(e['buy'],[]).append(e)
@@ -175,6 +176,10 @@ def simulate(events,prices,args):
     for h in prices.values():dates.update(h.index[(h.index>=pd.Timestamp(args.start))&(h.index<=pd.Timestamp(args.end))])
     for e in events:
         if e['pay'] is not None and pd.Timestamp(args.start)<=e['pay']<=pd.Timestamp(args.end):dates.add(e['pay'])
+    for p in payments.values():
+        if p.get('payment_date'):
+            pay=pd.Timestamp(p['payment_date'])
+            if pd.Timestamp(args.start)<=pay<=pd.Timestamp(args.end): dates.add(pay)
     dates.add(pd.Timestamp(args.start)); dates.add(pd.Timestamp(args.end))
     def rate_on(h,d):
         s=h.fx.loc[:d].dropna()
@@ -185,13 +190,23 @@ def simulate(events,prices,args):
             if p['paid'] or p['pay'] is None or p['pay']>d:continue
             fx=rate_on(prices[p['isin']],p['pay'])
             if fx is None:continue
-            value=p['qty']*p['native_div']*fx; cash+=value;dividends_paid+=value;p['paid']=True;p['amount']=value;p['trade']['dividend_paid_eur']=value
+            value=p['qty']*p['native_div']*fx; cash+=value;dividends_paid+=value;p['paid']=True;p['amount']=value;p['trade']['dividend_paid_eur']+=value
     for d in sorted(dates):
         settle(d); sold=False
         if position is not None:
             t=position; h=prices[t['isin']]
             if not t['entitled'] and d>=t['ex']:
-                t['entitled']=True; receivables.append({'isin':t['isin'],'qty':t['qty'],'native_div':t['native_div'],'pay':t['pay'],'paid':False,'trade':t});settle(d)
+                t['entitled']=True; t['dividend_events']+=1
+                receivables.append({'isin':t['isin'],'qty':t['qty'],'native_div':t['native_div'],'pay':t['pay'],'paid':False,'trade':t});settle(d)
+            elif d>t['ex'] and d in h.index and h.at[d,'div_native']>0:
+                # A position still held across another ex-date earns that distribution too,
+                # even if this event would fail the candidate screen.
+                p=payments.get((t['isin'],d.date().isoformat()),{})
+                amount=float(p.get('dividend_native') or h.at[d,'div_native'])
+                pay=pd.Timestamp(p['payment_date']) if p.get('payment_date') else None
+                if pay is not None and pay<d:pay=None
+                t['dividend_events']+=1
+                receivables.append({'isin':t['isin'],'qty':t['qty'],'native_div':amount,'pay':pay,'paid':False,'trade':t});settle(d)
             if d in h.index and d>=t['ex']:
                 price=float(h.at[d,'eur'])*(1-args.spread/2)
                 if np.isfinite(price) and price>=t['target']:
@@ -211,7 +226,7 @@ def simulate(events,prices,args):
                 qty=math.floor((cash-args.fee)/px)
                 if qty<=0:continue
                 cost=qty*px+args.fee;cash-=cost;fees+=args.fee
-                position=dict(e,qty=qty,buy_eur=px,cost=cost,target=(cost+args.fee)/qty,entitled=False,sell=None,dividend_paid_eur=0.0)
+                position=dict(e,qty=qty,buy_eur=px,cost=cost,target=(cost+args.fee)/qty,entitled=False,sell=None,dividend_paid_eur=0.0,dividend_events=0)
                 trades.append(position);break
         mv=0.; stale=False
         if position:
@@ -275,7 +290,7 @@ def main():
             pd.DataFrame(statuses).to_csv(directory/'abdeckung_zwischenstand.csv',index=False); print(f'{k}/{len(u)} | Kandidaten: {len(all_e)}',flush=True)
         if aborted:print('Abruf gestoppt; Teilresultat, nicht vollständiger Backtest.',flush=True);break
     if not all_e:print('Keine geeigneten Kandidaten mit verfügbaren Daten. Ergebnis kann nicht als Markt-Rendite gelten.')
-    summ,trades,equity=simulate(all_e,prices,args)
+    summ,trades,equity=simulate(all_e,prices,args,payments)
     status_df=pd.DataFrame(statuses); n_ok=int((~status_df.status.str.startswith('FEHLER')).sum()) if len(status_df) else 0
     summ.update({'universe_count':full_n,'attempted':len(statuses),'data_ok':n_ok,'coverage_pct':100*n_ok/full_n if full_n else 0,'universe_scan_complete':len(statuses)==full_n and not aborted,'usable_data_for_all':n_ok==full_n and not aborted,'candidate_events':len(all_e),'aborted':aborted,'source':source,'payment_source':'Nur optionale bestätigte Zahlungsdatei; sonst Forderung ohne Wiederanlage','classification':'REFERENZKURS-PROXY — kein exakter TR-Backtest','min_yield':args.min_yield,'max_avg':args.max_avg,'min_turnover_eur':args.min_turnover,'spread_assumption':args.spread,'fee_each':args.fee,'same_day_reentry':not args.next_day,'strict_announcement':args.require_confirmation})
     def save(name,df):df.to_csv(directory/(name+'.csv'),index=False);return df
