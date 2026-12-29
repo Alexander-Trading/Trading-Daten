@@ -1,0 +1,30 @@
+name: Dividend Capture – Ex-Tages-Edge
+on:
+  push:
+    branches: [dividend-capture-edge]
+    paths: ['dividend-edge/**', '.github/workflows/dividend-edge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r dividend-strict/requirements.txt
+      - name: Tests
+        working-directory: dividend-edge
+        run: python -m unittest -v test_edge.py
+      - run: python dividend-edge/edge.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex-day-edge
+          path: edge_result/*.csv
+          retention-days: 7
