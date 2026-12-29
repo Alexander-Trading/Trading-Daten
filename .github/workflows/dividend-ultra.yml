@@ -1,0 +1,41 @@
+name: Dividend Capture – sehr strenge Auswahl
+on:
+  push:
+    branches: [dividend-capture-ultra]
+    paths: ['dividend-ultra/**', '.github/workflows/dividend-ultra.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dividend-capture-ultra
+  cancel-in-progress: false
+jobs:
+  ultra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r dividend-strict/requirements.txt
+      - name: Tests der zusätzlichen Filter
+        working-directory: dividend-ultra
+        run: python -m unittest -v test_ultra.py
+      - name: Vollscan abwarten und Kandidaten übernehmen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 52588247662 --repo "${GITHUB_REPOSITORY}" --interval 60 --exit-status
+          gh run download 52588247662 --repo "${GITHUB_REPOSITORY}" --name ex-day-edge --dir base_results
+      - name: Sehr strenge Varianten simulieren
+        run: python dividend-ultra/ultra.py --baseline base_results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dividend-capture-ultra
+          path: ultra_result/*.csv
+          retention-days: 7
