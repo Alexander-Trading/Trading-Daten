@@ -1,0 +1,44 @@
+name: Dividenden-Farming 2023 bis 2025
+run-name: Drei getrennte Jahre – strenge Filter
+on:
+  push:
+    branches: [dividend-capture-2023-2025]
+    paths:
+      - 'dividend-multi/**'
+      - '.github/workflows/dividend-multi.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dividend-backtest-2023-2025
+  cancel-in-progress: false
+jobs:
+  historical-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r dividend-strict/requirements.txt
+      - name: Unveränderten Strategiecode testen
+        working-directory: dividend-strict
+        run: python -m unittest -v test_backtest.py
+      - name: Jahresvergleich testen
+        working-directory: dividend-multi
+        run: python -m unittest -v test_years.py
+      - name: Drei Jahresläufe
+        run: python dividend-multi/backtest_years.py --delay 0.6 --max-minutes 315 --out ergebnis --payments dividend-multi/ZAHLUNGEN.csv
+      - name: Ergebnis und Datenabdeckung sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dividenden-backtest-2023-2025
+          path: |
+            ergebnis/*.csv
+            ergebnis/Dividenden_Backtest_2023_2025.xlsx
+          if-no-files-found: warn
+          retention-days: 7
